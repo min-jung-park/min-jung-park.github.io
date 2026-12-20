@@ -1,52 +1,97 @@
 (() => {
-  const authorLists = Array.from(
-    document.querySelectorAll('.publication .paper .info h3')
-  ).map(el => ({
-    el,
-    original: el.innerHTML,
-    expanded: false
-  }));
+  const entries = [
+    ...Array.from(
+      document.querySelectorAll('.publication .paper .info h2'),
+      el => ({
+        el,
+        kind: 'title',
+        original: el.innerHTML,
+        expanded: false
+      })
+    ),
+    ...Array.from(
+      document.querySelectorAll('.publication .paper .info h3'),
+      el => ({
+        el,
+        kind: 'authors',
+        original: el.innerHTML,
+        expanded: false
+      })
+    )
+  ];
 
-  function updateAuthors(entry) {
-    const { el, original } = entry;
+  function fitsOneLine(el) {
+    const lineHeight = parseFloat(getComputedStyle(el).lineHeight);
 
-    el.innerHTML = original;
+    return el.getBoundingClientRect().height < lineHeight * 1.5 &&
+           el.scrollWidth <= el.clientWidth + 1;
+  }
 
+  function makeToggle(entry, expanded) {
+    const button = document.createElement('button');
+
+    button.type = 'button';
+    button.className = 'inline-ellipsis';
+    button.textContent = expanded ? '−' : '...';
+
+    button.setAttribute('aria-expanded', expanded);
+    button.setAttribute(
+      'aria-label',
+      (expanded ? 'Collapse ' : 'Show full ') +
+      (entry.kind === 'title' ? 'title' : 'author list')
+    );
+
+    button.title = button.getAttribute('aria-label');
+
+    button.onclick = () => {
+      entry.expanded = !expanded;
+      render(entry);
+      entry.el.querySelector('.inline-ellipsis')?.focus();
+    };
+
+    return button;
+  }
+
+  // Shorten long titles
+  function shortenTitle(entry) {
+    const el = entry.el;
+    const words = el.textContent.trim().split(/\s+/);
+
+    function show(count) {
+      const text = words.slice(0, count).join(' ');
+
+      el.replaceChildren(
+        text ? text + ' ' : '',
+        makeToggle(entry, false)
+      );
+    }
+
+    let low = 0;
+    let high = words.length - 1;
+    let best = 0;
+
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+
+      show(mid);
+
+      if (fitsOneLine(el)) {
+        best = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+
+    show(best);
+  }
+
+  // Shorten long author lists
+  function shortenAuthors(entry) {
+    const el = entry.el;
     const me = el.querySelector('.me');
-    const fullText = el.textContent.trim();
 
-    if (!me || fullText.includes('[...]')) return;
-
-    function fitsOneLine() {
-      const lineHeight = parseFloat(getComputedStyle(el).lineHeight);
-      return el.getBoundingClientRect().height <= lineHeight + 1;
-    }
-
-    function makeToggle(text, expanded) {
-      const button = document.createElement('button');
-
-      button.type = 'button';
-      button.className = 'author-toggle';
-      button.textContent = text;
-      button.title = expanded ? 'Collapse authors' : 'Show all authors';
-      button.setAttribute('aria-label', button.title);
-      button.setAttribute('aria-expanded', expanded);
-
-      button.onclick = () => {
-        entry.expanded = !expanded;
-        updateAuthors(entry);
-        el.querySelector('.author-toggle')?.focus();
-      };
-
-      return button;
-    }
-
-    if (entry.expanded) {
-      el.append(' ', makeToggle('[-]', true));
-      return;
-    }
-
-    if (fitsOneLine()) return;
+    if (!me) return;
 
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -58,8 +103,8 @@
     tailRange.selectNodeContents(el);
     tailRange.setStartAfter(me);
 
-    const tail = tailRange.toString().trim();
-    const match = tail.match(/^([*†‡]*)\s*,\s*(.*)$/s);
+    const match = tailRange.toString().trim()
+      .match(/^([*†‡]*)\s*,\s*(.*)$/s);
 
     if (!match) return;
 
@@ -80,20 +125,51 @@
 
       el.append(
         marker + ', ',
-        makeToggle('[...]', false),
+        makeToggle(entry, false),
         ' ' + lastAuthors.join(', ') + ', and ' + lastName
       );
 
-      if (fitsOneLine()) return;
+      if (fitsOneLine(el)) return;
     }
   }
 
-  function refreshAuthors() {
-    authorLists.forEach(updateAuthors);
+  // Render title or authors
+  function render(entry) {
+    const el = entry.el;
+
+    el.innerHTML = entry.original;
+
+    if (entry.kind === 'authors' && el.textContent.includes('[...]')) {
+      el.innerHTML = entry.original.replace(/\[\.\.\.\]/g, '...');
+      return;
+    }
+
+    if (entry.expanded) {
+      el.append(' ', makeToggle(entry, true));
+      return;
+    }
+
+    if (fitsOneLine(el)) return;
+
+    if (entry.kind === 'title') {
+      shortenTitle(entry);
+    } else {
+      shortenAuthors(entry);
+    }
   }
 
-  refreshAuthors();
+  function refresh() {
+    entries.forEach(render);
+  }
 
-  window.addEventListener('resize', refreshAuthors);
-  document.fonts.ready.then(refreshAuthors);
+  refresh();
+
+  let frame;
+
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(refresh);
+  });
+
+  document.fonts.ready.then(refresh);
 })();
