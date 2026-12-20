@@ -43,3 +43,8 @@
   margin-right: 0;
   box-sizing: border-box;
 }
+
+/* Biography links */
+.body-col-3 > p a {
+  font-weight: 600;
+}
